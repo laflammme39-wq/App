@@ -15,8 +15,7 @@ A daily soccer trivia penalty shootout. It is a static page with no build step a
 
 ## Files
 
-- `index.html`: the game (HTML, CSS and JS in one file)
-- `questions.js`: the question bank, as `[difficulty, question, answer, "alias|alias"]`
+- `index.html`: the whole game in one self-contained file (HTML, CSS, JS and the question bank), so it works however it's opened
 
 ## Running locally
 
@@ -30,4 +29,4 @@ To test another day's shootout, add `?date=2026-12-25` to the URL.
 
 ## Adding questions
 
-Append entries to `questions.js`. Only use facts that won't change, or pin the question to a date ("in 2023"). The daily questions are chosen from a fixed shuffle of each difficulty pool, so adding questions changes the order of future days.
+Append entries to the `window.SPOTKICK_QUESTIONS` list near the bottom of `index.html`, in the form `[difficulty, question, answer, "alias|alias"]`. Only use facts that won't change, or pin the question to a date ("in 2023"). The daily questions are chosen from a fixed shuffle of each difficulty pool, so adding questions changes the order of future days.
