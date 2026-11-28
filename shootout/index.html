@@ -1,0 +1,936 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Spot Kick</title>
+<meta name="description" content="A daily soccer trivia penalty shootout. Answer right to score, then pick your spot and your shot.">
+<meta name="theme-color" content="#0b1a12">
+<style>
+  :root {
+    --bg: #0b1a12;
+    --bg-2: #0f2318;
+    --panel: #132b1e;
+    --panel-2: #183527;
+    --line: #24483466;
+    --ink: #eaf5ee;
+    --muted: #9db8a8;
+    --accent: #f5c542;
+    --accent-ink: #1b1400;
+    --good: #3ddc84;
+    --bad: #ff6464;
+    --you: #4cc3ff;
+    --rival: #ff8a3d;
+    --radius: 14px;
+    --shadow: 0 10px 30px #00000055;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; }
+  body {
+    background: radial-gradient(1200px 600px at 50% -200px, #1d4a31 0%, var(--bg) 60%) fixed, var(--bg);
+    color: var(--ink);
+    font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    min-height: 100vh;
+    -webkit-tap-highlight-color: transparent;
+  }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  .app { max-width: 520px; margin: 0 auto; padding: 12px 16px calc(24px + env(safe-area-inset-bottom)); }
+
+  /* Header */
+  header { display: flex; align-items: center; gap: 10px; padding: 4px 0 10px; border-bottom: 1px solid var(--line); }
+  .brand { flex: 1; min-width: 0; }
+  .brand h1 { margin: 0; font-size: 22px; letter-spacing: .5px; font-weight: 900; text-transform: uppercase; }
+  .brand h1 span { color: var(--accent); }
+  .brand .sub { color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .icon-btn { width: 40px; height: 40px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); display: grid; place-items: center; font-size: 18px; }
+  .icon-btn:hover { background: var(--panel-2); }
+  .badge { display: inline-block; font-size: 11px; font-weight: 800; letter-spacing: .6px; padding: 2px 7px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); vertical-align: 2px; margin-left: 6px; text-transform: uppercase; }
+
+  /* Scoreboard */
+  .board { margin: 12px 0 10px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; }
+  .row { display: grid; grid-template-columns: 92px 1fr 34px; align-items: center; gap: 8px; padding: 4px 0; }
+  .row .name { font-weight: 800; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .name.you { color: var(--you); }
+  .row .name.rival { color: var(--rival); }
+  .row .score { font-weight: 900; font-size: 22px; text-align: right; font-variant-numeric: tabular-nums; }
+  .dots { display: flex; gap: 6px; flex-wrap: wrap; }
+  .dot { width: 22px; height: 22px; border-radius: 50%; border: 2px solid #ffffff33; display: grid; place-items: center; font-size: 12px; font-weight: 900; }
+  .dot.goal { background: var(--good); border-color: var(--good); color: #062; }
+  .dot.miss { background: var(--bad); border-color: var(--bad); color: #400; }
+  .dot.now { border-color: var(--accent); box-shadow: 0 0 0 3px #f5c54233; }
+  .dot.sd { border-style: dashed; }
+  .sdnote { font-size: 12px; color: var(--accent); font-weight: 700; text-align: center; margin-top: 2px; }
+
+  /* Pitch */
+  .stage { position: relative; border-radius: var(--radius); overflow: hidden; border: 1px solid var(--line); box-shadow: var(--shadow); background: #0d2016; }
+  svg#pitch { display: block; width: 100%; height: auto; user-select: none; }
+  .zone { fill: #ffffff00; stroke: #ffffff00; cursor: pointer; transition: fill .12s; }
+  .aiming .zone { fill: #ffffff10; stroke: #ffffff40; stroke-dasharray: 3 3; }
+  .aiming .zone:hover { fill: #f5c54240; }
+  .zone.sel { fill: #f5c54266 !important; stroke: var(--accent) !important; stroke-dasharray: none !important; stroke-width: 2; }
+  #zones { pointer-events: none; }
+  #keeper, #ball, #shadow, #banner { pointer-events: none; }
+  .aiming #zones { pointer-events: auto; }
+  #net.shake { animation: shake .45s ease-out; }
+  @keyframes shake { 0%{transform:translate(0,0)} 20%{transform:translate(0,4px)} 45%{transform:translate(0,-2px)} 70%{transform:translate(0,1.5px)} 100%{transform:translate(0,0)} }
+  #banner { font-weight: 900; font-size: 44px; letter-spacing: 2px; paint-order: stroke; stroke: #000a; stroke-width: 6px; opacity: 0; transition: opacity .15s, transform .25s; transform-origin: 200px 120px; transform: scale(.8); }
+  #banner.show { opacity: 1; transform: scale(1); }
+  .comment { min-height: 22px; margin: 8px 2px 0; color: var(--muted); font-size: 14px; text-align: center; }
+
+  /* Panel */
+  .panel { margin-top: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; }
+  .kicker { display: flex; justify-content: space-between; align-items: center; font-size: 12px; text-transform: uppercase; letter-spacing: .7px; color: var(--muted); font-weight: 800; }
+  .diff { padding: 2px 8px; border-radius: 999px; background: #ffffff12; }
+  .diff.d1 { color: #9ff0be; } .diff.d2 { color: #ffd77a; } .diff.d3 { color: #ff9f9f; }
+  .q { font-size: 19px; font-weight: 700; margin: 10px 0 12px; line-height: 1.35; }
+  form.answer { display: flex; gap: 8px; }
+  input[type=text] { flex: 1; min-width: 0; font: inherit; font-size: 17px; padding: 12px 12px; border-radius: 10px; border: 1px solid #ffffff2a; background: var(--bg-2); color: var(--ink); outline: none; }
+  input[type=text]:focus { border-color: var(--accent); box-shadow: 0 0 0 3px #f5c54230; }
+  .btn { border: 0; border-radius: 10px; padding: 12px 16px; font-weight: 800; background: var(--accent); color: var(--accent-ink); white-space: nowrap; }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .btn.ghost { background: transparent; border: 1px solid #ffffff2a; color: var(--ink); }
+  .btn.block { width: 100%; }
+  .link { background: none; border: 0; color: var(--muted); text-decoration: underline; padding: 8px 0 0; font-size: 13px; }
+  .feedback { font-weight: 700; margin-bottom: 8px; }
+  .feedback.good { color: var(--good); } .feedback.bad { color: var(--bad); }
+  .feedback small { display: block; color: var(--muted); font-weight: 500; }
+  .shots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 10px 0 12px; }
+  .shot { border: 1px solid #ffffff2a; background: var(--bg-2); border-radius: 10px; padding: 9px 4px; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 12px; font-weight: 700; }
+  .shot .ic { font-size: 20px; line-height: 1; }
+  .shot[aria-pressed=true] { border-color: var(--accent); background: #f5c5421f; color: var(--accent); }
+  .hint { color: var(--muted); font-size: 13px; margin: 0 0 8px; }
+  .hint b { color: var(--ink); }
+
+  /* Modals */
+  dialog { border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 18px; padding: 0; width: min(480px, calc(100vw - 32px)); max-height: calc(100vh - 40px); box-shadow: var(--shadow); }
+  dialog::backdrop { background: #000a; }
+  .modal { padding: 18px 18px 20px; }
+  .modal h2 { margin: 0 0 6px; font-size: 22px; }
+  .modal .x { float: right; background: none; border: 0; font-size: 22px; color: var(--muted); line-height: 1; padding: 0 0 0 10px; }
+  .modal p, .modal li { color: #cfe1d6; }
+  .modal ol, .modal ul { padding-left: 20px; }
+  .result-score { font-size: 44px; font-weight: 900; text-align: center; margin: 6px 0 2px; font-variant-numeric: tabular-nums; }
+  .result-score .y { color: var(--you); } .result-score .r { color: var(--rival); }
+  .result-sub { text-align: center; color: var(--muted); margin-bottom: 12px; }
+  .recap { list-style: none; padding: 0; margin: 0 0 14px; display: grid; gap: 8px; max-height: 38vh; overflow: auto; }
+  .recap li { background: var(--bg-2); border-radius: 10px; padding: 8px 10px; font-size: 14px; display: grid; grid-template-columns: 22px 1fr; gap: 8px; }
+  .recap .mk { font-weight: 900; }
+  .recap .mk.g { color: var(--good); } .recap .mk.m { color: var(--bad); }
+  .recap .a { color: var(--muted); font-size: 13px; }
+  .stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; text-align: center; margin: 8px 0 14px; }
+  .stats b { display: block; font-size: 24px; font-variant-numeric: tabular-nums; }
+  .stats span { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; }
+  .next { text-align: center; color: var(--muted); font-size: 14px; margin: 10px 0 12px; }
+  .next b { color: var(--ink); font-variant-numeric: tabular-nums; font-size: 18px; display: block; }
+  .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .toast { position: fixed; left: 50%; top: 18px; transform: translateX(-50%) translateY(-80px); background: var(--ink); color: #0b1a12; font-weight: 800; padding: 10px 16px; border-radius: 10px; transition: transform .25s; z-index: 50; }
+  .toast.show { transform: translateX(-50%) translateY(0); }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+  @media (max-width: 380px) {
+    .row { grid-template-columns: 74px 1fr 28px; }
+    .dot { width: 19px; height: 19px; }
+    .q { font-size: 17px; }
+    .stats b { font-size: 20px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; animation: none !important; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="brand">
+      <h1>Spot<span>Kick</span><span id="modeBadge" class="badge" hidden>Practice</span></h1>
+      <div class="sub" id="subtitle">Daily soccer trivia shootout</div>
+    </div>
+    <button class="icon-btn" id="helpBtn" aria-label="How to play">?</button>
+    <button class="icon-btn" id="statsBtn" aria-label="Statistics">📊</button>
+  </header>
+
+  <section class="board" aria-label="Scoreboard">
+    <div class="row"><div class="name you">You</div><div class="dots" id="youDots"></div><div class="score" id="youScore">0</div></div>
+    <div class="row"><div class="name rival" id="rivalName">Rivals</div><div class="dots" id="rivalDots"></div><div class="score" id="rivalScore">0</div></div>
+    <div class="sdnote" id="sdNote" hidden>Sudden death!</div>
+  </section>
+
+  <div class="stage" id="stage">
+    <svg id="pitch" viewBox="0 0 400 260" role="img" aria-label="Goal and penalty spot">
+      <defs>
+        <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#0a1626"/><stop offset="1" stop-color="#16324a"/>
+        </linearGradient>
+        <pattern id="crowd" width="12" height="9" patternUnits="userSpaceOnUse">
+          <circle cx="3" cy="3" r="2.2" fill="#2a4a68"/><circle cx="9" cy="7" r="2.2" fill="#24405c"/>
+        </pattern>
+        <pattern id="grass" width="400" height="30" patternUnits="userSpaceOnUse">
+          <rect width="400" height="15" fill="#2f8a47"/><rect y="15" width="400" height="15" fill="#2a7d40"/>
+        </pattern>
+        <pattern id="netp" width="8" height="8" patternUnits="userSpaceOnUse">
+          <path d="M0 0L8 8M8 0L0 8" stroke="#ffffff55" stroke-width=".7"/>
+        </pattern>
+        <radialGradient id="ballg" cx=".35" cy=".35" r=".8">
+          <stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#cfd6dc"/>
+        </radialGradient>
+      </defs>
+      <rect width="400" height="110" fill="url(#sky)"/>
+      <rect y="18" width="400" height="80" fill="url(#crowd)" opacity=".9"/>
+      <rect y="92" width="400" height="10" fill="#0e2233"/>
+      <rect y="98" width="400" height="162" fill="url(#grass)"/>
+      <!-- pitch markings -->
+      <line x1="0" y1="172" x2="400" y2="172" stroke="#ffffffcc" stroke-width="2"/>
+      <polyline points="52,172 30,200 370,200 348,172" fill="none" stroke="#ffffffaa" stroke-width="2"/>
+      <ellipse cx="200" cy="240" rx="5" ry="2" fill="#ffffffdd"/>
+      <!-- goal -->
+      <g id="net">
+        <polygon points="80,40 320,40 306,28 94,28" fill="url(#netp)"/>
+        <rect x="80" y="40" width="240" height="132" fill="#0b1a1255"/>
+        <rect x="80" y="40" width="240" height="132" fill="url(#netp)"/>
+      </g>
+      <rect x="76" y="36" width="6" height="137" rx="2" fill="#fff"/>
+      <rect x="318" y="36" width="6" height="137" rx="2" fill="#fff"/>
+      <rect x="76" y="36" width="248" height="6" rx="2" fill="#fff"/>
+      <!-- aim zones (row-major, 0 = top left) -->
+      <g id="zones"></g>
+      <!-- keeper: feet at origin -->
+      <g id="keeper" transform="translate(200,172)">
+        <rect x="-10" y="-24" width="8" height="24" rx="3" fill="#1b1b1b"/>
+        <rect x="2" y="-24" width="8" height="24" rx="3" fill="#1b1b1b"/>
+        <rect x="-12" y="-32" width="24" height="11" rx="3" class="kit-dark"/>
+        <rect x="-34" y="-55" width="24" height="7" rx="3.5" class="kit"/>
+        <rect x="10" y="-55" width="24" height="7" rx="3.5" class="kit"/>
+        <circle cx="-36" cy="-51.5" r="5.5" fill="#f4f4f4"/>
+        <circle cx="36" cy="-51.5" r="5.5" fill="#f4f4f4"/>
+        <rect x="-13" y="-58" width="26" height="28" rx="6" class="kit"/>
+        <circle cx="0" cy="-66" r="9" fill="#c98f5d"/>
+        <path d="M-9 -68 Q0 -79 9 -68 Q4 -72 0 -72 Q-4 -72 -9 -68Z" fill="#2b1a10"/>
+      </g>
+      <ellipse id="shadow" cx="200" cy="241" rx="9" ry="2.6" fill="#00000055"/>
+      <g id="ball" transform="translate(200,233)">
+        <circle r="9" fill="url(#ballg)" stroke="#222" stroke-width=".8"/>
+        <g id="ballSpin">
+          <path d="M0 -3.6 L3.4 -1.1 L2.1 2.9 L-2.1 2.9 L-3.4 -1.1Z" fill="#222"/>
+          <path d="M0 -3.6 L0 -8.5 M3.4 -1.1 L8 -2.7 M2.1 2.9 L5 7 M-2.1 2.9 L-5 7 M-3.4 -1.1 L-8 -2.7" stroke="#222" stroke-width="1"/>
+        </g>
+      </g>
+      <text id="banner" x="200" y="132" text-anchor="middle" fill="#fff">GOAL!</text>
+    </svg>
+  </div>
+  <div class="comment" id="comment" aria-live="polite"></div>
+
+  <section class="panel" id="panel" aria-live="polite"></section>
+</div>
+
+<dialog id="helpDlg">
+  <div class="modal">
+    <button class="x" data-close aria-label="Close">×</button>
+    <h2>How to play</h2>
+    <p>Every day there's a new penalty shootout against a new rival team. Everyone gets the same questions.</p>
+    <ol>
+      <li><b>Answer the trivia question</b> by typing it in. Small typos are fine.</li>
+      <li><b>Right answer?</b> Pick a spot in the goal and your shot type, then shoot. It's a goal.</li>
+      <li><b>Wrong answer, or skip?</b> Your kick is saved or missed.</li>
+      <li>The rivals take a kick after each of yours.</li>
+      <li>Best of <b>5 kicks</b> each. If it's still level, it goes to <b>sudden death</b>. The shootout ends early once one side can't catch up.</li>
+    </ol>
+    <p>Questions get harder as the shootout goes on. You get one shootout a day; come back tomorrow to keep your streak alive. Practice mode opens up after you finish.</p>
+    <button class="btn block" data-close>Let's go</button>
+  </div>
+</dialog>
+
+<dialog id="statsDlg">
+  <div class="modal" id="statsBody"></div>
+</dialog>
+
+<dialog id="endDlg">
+  <div class="modal" id="endBody"></div>
+</dialog>
+
+<div class="toast" id="toast" role="status"></div>
+
+<script src="questions.js"></script>
+<script>
+(() => {
+  'use strict';
+
+  // ---------- Config ----------
+  const BANK = window.SPOTKICK_QUESTIONS || [];
+  const LAUNCH = Date.UTC(2026, 10, 28);        // Day #1
+  const REG = 5;                                 // regulation kicks per side
+  const MAX_KICKS = 15;                          // safety cap for sudden death
+  const RIVAL_RATE = 0.72;                       // rival conversion rate
+  const STORE = 'spotkick:v1:';
+  const RIVALS = [
+    'Northbridge Rovers', 'Harbour Athletic', 'Kingsmoor Town', 'Redcliff United', 'Ashford Wanderers',
+    'Valemont FC', 'Ironbridge City', 'Sable Bay', 'Crestwood Albion', 'Port Linden', 'Highgate Rangers',
+    'Marston Vale', 'Elmhurst Celtic', 'Brookfield Dynamo', 'Silverlake SC', 'Old Quarry Athletic',
+    'Westmarch Town', 'Larkspur United', 'Copperhill FC', 'Thornbury Rovers', 'Dunmore Sporting',
+  ];
+  const SHOTS = {
+    power:  { label: 'Power',   icon: '💥', dur: 430, desc: ['smash it', 'smashes it'] },
+    placed: { label: 'Placed',  icon: '🎯', dur: 580, desc: ['side-foot it', 'side-foots it'] },
+    curl:   { label: 'Curler',  icon: '🌀', dur: 680, desc: ['curl it', 'curls it'] },
+    chip:   { label: 'Panenka', icon: '🥄', dur: 950, desc: ['dink a Panenka', 'dinks a Panenka'] },
+  };
+  const SHOT_KEYS = Object.keys(SHOTS);
+  const ZONE_NAMES = ['top left', 'top centre', 'top right', 'left', 'down the middle', 'right', 'bottom left', 'bottom centre', 'bottom right'];
+  const DIFF_NAMES = { 1: 'Easy', 2: 'Medium', 3: 'Hard' };
+  const REDUCED = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const SPEED = REDUCED ? 0.35 : 1;
+
+  // ---------- Utils ----------
+  const $ = (s) => document.querySelector(s);
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const delay = (ms) => new Promise((r) => setTimeout(r, ms * SPEED));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const easeOut = (t) => 1 - Math.pow(1 - t, 2);
+  const easeInOut = (t) => (t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
+  const mod = (n, m) => ((n % m) + m) % m;
+
+  function hash(str) {
+    let h = 2166136261 >>> 0;
+    for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return h >>> 0;
+  }
+  function rng(seed) {
+    let a = typeof seed === 'string' ? hash(seed) : seed >>> 0;
+    return () => {
+      a = (a + 0x6D2B79F5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function shuffle(arr, r) {
+    const a = arr.slice();
+    for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+    return a;
+  }
+  const store = {
+    get(k, fallback) { try { const v = localStorage.getItem(STORE + k); return v ? JSON.parse(v) : fallback; } catch (e) { return fallback; } },
+    set(k, v) { try { localStorage.setItem(STORE + k, JSON.stringify(v)); } catch (e) { /* storage unavailable */ } },
+  };
+
+  // ---------- Dates ----------
+  function localKey(d) {
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+  function todayKey() {
+    const p = new URLSearchParams(location.search).get('date'); // for testing: ?date=2026-12-01
+    return p && /^\d{4}-\d{2}-\d{2}$/.test(p) ? p : localKey(new Date());
+  }
+  function dayNumber(key) {
+    const [y, m, d] = key.split('-').map(Number);
+    return Math.floor((Date.UTC(y, m - 1, d) - LAUNCH) / 864e5) + 1;
+  }
+
+  // ---------- Answer checking ----------
+  const NUM_WORDS = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+    eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20,
+    thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90, nil: 0 };
+  const DROP = new Set(['the', 'fc', 'cf', 'afc', 'sc', 'sir', 'a', 'an']);
+  function norm(s) {
+    s = String(s || '').toLowerCase()
+      .replace(/ß/g, 'ss').replace(/[øœ]/g, 'o').replace(/æ/g, 'ae').replace(/đ/g, 'd').replace(/ł/g, 'l').replace(/ı/g, 'i')
+      .normalize('NFD').replace(/[̀-ͯ]/g, '')
+      .replace(/&/g, ' and ').replace(/['’`]/g, '')
+      .replace(/[^a-z0-9]+/g, ' ').trim();
+    return s.split(' ').filter((w) => w && !DROP.has(w)).map((w) => (w in NUM_WORDS ? String(NUM_WORDS[w]) : w)).join(' ');
+  }
+  function lev(a, b) {
+    if (a === b) return 0;
+    const m = a.length, n = b.length;
+    if (!m) return n; if (!n) return m;
+    let prev = Array.from({ length: n + 1 }, (_, i) => i);
+    for (let i = 1; i <= m; i++) {
+      const cur = [i];
+      for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = cur;
+    }
+    return prev[n];
+  }
+  function accepted(entry) { return [entry[2]].concat(entry[3] ? entry[3].split('|') : []); }
+  function isCorrect(input, entry) {
+    const n = norm(input);
+    if (!n) return false;
+    return accepted(entry).some((ans) => {
+      const a = norm(ans);
+      if (!a) return false;
+      if (n === a || n.replace(/ /g, '') === a.replace(/ /g, '')) return true;
+      if (/\d/.test(a) || /\d/.test(n)) return false;           // numbers must be exact
+      const tol = a.length <= 4 ? 0 : a.length <= 8 ? 1 : 2;
+      return lev(n, a) <= tol;
+    });
+  }
+
+  // ---------- Question selection ----------
+  const POOLS = {};
+  [1, 2, 3].forEach((d) => {
+    const ids = [];
+    BANK.forEach((q, i) => { if (q[0] === d) ids.push(i); });
+    POOLS[d] = shuffle(ids, rng('spotkick-pools-v1-' + d));
+  });
+  const REG_PLAN = [[1, 0], [1, 1], [2, 0], [2, 1], [3, 0]]; // [difficulty, slot]
+  const PER_DAY = { 1: 2, 2: 2, 3: 1 };
+
+  function dailyIds(dayNo, count) {
+    const used = new Set(), out = [];
+    for (let k = 0; k < count; k++) {
+      let d, pos;
+      if (k < REG) { [d, pos] = REG_PLAN[k]; pos = dayNo * PER_DAY[d] + pos; }
+      else { const j = k - REG; d = j % 2 === 0 ? 2 : 3; pos = -(1 + dayNo * 3 + Math.floor(j / 2)); }
+      const pool = POOLS[d];
+      let id = pool[mod(pos, pool.length)], step = 0;
+      while (used.has(id) && step < pool.length) { step++; id = pool[mod(pos + step, pool.length)]; }
+      used.add(id); out.push(id);
+    }
+    return out;
+  }
+  function practiceIds(seed) {
+    const r = rng(seed);
+    const pick = (d) => shuffle(POOLS[d], r);
+    const e = pick(1), m = pick(2), h = pick(3);
+    const out = [e[0], e[1], m[0], m[1], h[0]];
+    for (let j = 0; j < MAX_KICKS - REG; j++) out.push(j % 2 === 0 ? m[2 + (j >> 1)] : h[1 + (j >> 1)]);
+    return out;
+  }
+
+  // ---------- Game state ----------
+  let game = null;
+  let busy = false;
+  let aim = { zone: null, type: 'placed' };
+
+  function newGame(mode) {
+    const key = todayKey();
+    const dayNo = dayNumber(key);
+    const seed = mode === 'daily' ? 'daily:' + key : 'practice:' + Date.now() + ':' + Math.random();
+    const r = rng(seed + ':rival-name');
+    return {
+      v: 1, mode, key, dayNo, seed,
+      rivalName: mode === 'daily' ? RIVALS[mod(dayNo, RIVALS.length)] : RIVALS[Math.floor(r() * RIVALS.length)],
+      ids: mode === 'daily' ? dailyIds(dayNo, MAX_KICKS) : practiceIds(seed),
+      you: [], rival: [], over: false, result: null, counted: false,
+    };
+  }
+  function save() { if (game && game.mode === 'daily') store.set('game', game); }
+
+  function loadDaily() {
+    const saved = store.get('game', null);
+    const key = todayKey();
+    if (saved && saved.v === 1 && saved.key === key) return saved;
+    return newGame('daily');
+  }
+
+  const goals = (arr) => arr.filter((k) => (k.done !== false) && k.outcome === 'goal').length;
+  const taken = (arr) => arr.filter((k) => k.done !== false).length;
+
+  function status() {
+    const yt = taken(game.you), rt = taken(game.rival), yg = goals(game.you), rg = goals(game.rival);
+    if (yt <= REG && rt <= REG) {
+      if (yg + (REG - yt) < rg) return 'lost';
+      if (rg + (REG - rt) < yg) return 'won';
+      return 'ongoing';
+    }
+    if (yt === rt) {
+      if (yg > rg) return 'won';
+      if (yg < rg) return 'lost';
+      if (yt >= MAX_KICKS) return 'draw';
+    }
+    return 'ongoing';
+  }
+
+  function phase() {
+    if (game.over) return 'done';
+    const last = game.you[game.you.length - 1];
+    if (last && last.done === false) return 'aim';
+    if (game.you.length > game.rival.length) return 'rival';
+    return 'question';
+  }
+
+  function missPlan(i) {
+    const r = rng(game.seed + ':miss:' + i);
+    const styles = ['save', 'save', 'save', 'wide', 'over', 'post'];
+    return { zone: Math.floor(r() * 9), type: SHOT_KEYS[Math.floor(r() * 4)], outcome: styles[Math.floor(r() * styles.length)] };
+  }
+  function rivalPlan(i) {
+    const r = rng(game.seed + ':rival:' + i);
+    const scored = r() < RIVAL_RATE;
+    const zone = Math.floor(r() * 9);
+    const type = SHOT_KEYS[Math.floor(r() * 4)];
+    const styles = ['save', 'save', 'save', 'wide', 'over', 'post'];
+    return { zone, type, outcome: scored ? 'goal' : styles[Math.floor(r() * styles.length)] };
+  }
+
+  // ---------- Rendering ----------
+  function renderBoard() {
+    const ph = phase();
+    const n = Math.max(REG, game.you.length + (ph === 'question' ? 1 : 0), game.rival.length + (ph === 'rival' ? 1 : 0));
+    const dots = (arr, isNow) => {
+      let h = '';
+      for (let i = 0; i < n; i++) {
+        const k = arr[i];
+        let cls = 'dot' + (i >= REG ? ' sd' : ''), txt = '';
+        if (k && k.done !== false) { cls += k.outcome === 'goal' ? ' goal' : ' miss'; txt = k.outcome === 'goal' ? '✓' : '✕'; }
+        else if (isNow(i)) cls += ' now';
+        h += `<span class="${cls}" aria-label="Kick ${i + 1}: ${k && k.done !== false ? (k.outcome === 'goal' ? 'scored' : 'missed') : 'not taken'}">${txt}</span>`;
+      }
+      return h;
+    };
+    $('#youDots').innerHTML = dots(game.you, (i) => !game.over && (ph === 'question' || ph === 'aim') && i === game.you.length - (ph === 'aim' ? 1 : 0));
+    $('#rivalDots').innerHTML = dots(game.rival, (i) => !game.over && ph === 'rival' && i === game.rival.length);
+    $('#youScore').textContent = goals(game.you);
+    $('#rivalScore').textContent = goals(game.rival);
+    $('#rivalName').textContent = game.rivalName;
+    $('#rivalName').title = game.rivalName;
+    $('#sdNote').hidden = !(Math.max(game.you.length, game.rival.length) > REG && !game.over);
+    $('#modeBadge').hidden = game.mode !== 'practice';
+    $('#subtitle').textContent = game.mode === 'daily'
+      ? `Shootout #${game.dayNo} · vs ${game.rivalName}`
+      : `Practice · vs ${game.rivalName}`;
+  }
+
+  function setComment(t) { $('#comment').textContent = t || ''; }
+
+  function renderPanel() {
+    const ph = phase();
+    const p = $('#panel');
+    $('#stage').classList.toggle('aiming', ph === 'aim' && !busy);
+    if (ph === 'question') {
+      const k = game.you.length;
+      const q = BANK[game.ids[k]];
+      const sd = k >= REG;
+      p.innerHTML = `
+        <div class="kicker"><span>${sd ? 'Sudden death · Kick ' + (k + 1) : 'Kick ' + (k + 1) + ' of ' + REG}</span><span class="diff d${q[0]}">${DIFF_NAMES[q[0]]}</span></div>
+        <div class="q" id="qText">${esc(q[1])}</div>
+        <form class="answer" id="answerForm" autocomplete="off">
+          <label class="sr" for="answer">Your answer</label>
+          <input type="text" id="answer" placeholder="Type your answer" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go">
+          <button class="btn" type="submit">Answer</button>
+        </form>
+        <button class="link" id="skipBtn" type="button">I don't know (take the miss)</button>`;
+      const input = $('#answer');
+      $('#answerForm').addEventListener('submit', (e) => { e.preventDefault(); if (input.value.trim()) submitAnswer(input.value); });
+      $('#skipBtn').addEventListener('click', () => submitAnswer(''));
+      if (matchMedia('(hover: hover)').matches) input.focus({ preventScroll: true });
+    } else if (ph === 'aim') {
+      const k = game.you[game.you.length - 1];
+      const q = BANK[k.id];
+      p.innerHTML = `
+        <div class="feedback good">✓ Correct: ${esc(q[2])}<small>Now pick your spot in the goal and your shot.</small></div>
+        <div class="shots" role="group" aria-label="Shot type">
+          ${SHOT_KEYS.map((s) => `<button class="shot" type="button" data-shot="${s}" aria-pressed="${aim.type === s}"><span class="ic">${SHOTS[s].icon}</span>${SHOTS[s].label}</button>`).join('')}
+        </div>
+        <p class="hint" id="aimHint">${aim.zone == null ? 'Tap a spot in the goal above.' : 'Aiming: <b>' + ZONE_NAMES[aim.zone] + '</b>'}</p>
+        <button class="btn block" id="shootBtn" ${aim.zone == null ? 'disabled' : ''}>Shoot! ⚽</button>`;
+      p.querySelectorAll('.shot').forEach((b) => b.addEventListener('click', () => {
+        aim.type = b.dataset.shot;
+        p.querySelectorAll('.shot').forEach((x) => x.setAttribute('aria-pressed', x === b));
+      }));
+      $('#shootBtn').addEventListener('click', shoot);
+      renderZones();
+    } else if (ph === 'rival') {
+      p.innerHTML = `<div class="feedback">${esc(game.rivalName)} step up…</div>`;
+    } else {
+      p.innerHTML = `
+        <div class="feedback ${game.result === 'won' ? 'good' : game.result === 'lost' ? 'bad' : ''}">${resultTitle()}</div>
+        <div class="actions">
+          <button class="btn" id="resBtn">${game.mode === 'daily' ? 'Results & share' : 'See recap'}</button>
+          <button class="btn ghost" id="pracBtn">${game.mode === 'daily' ? 'Practice mode' : 'Practice again'}</button>
+        </div>
+        ${game.mode === 'practice' ? '<button class="link" id="backBtn">Back to today\'s shootout</button>' : ''}`;
+      $('#resBtn').addEventListener('click', showEnd);
+      $('#pracBtn').addEventListener('click', startPractice);
+      const back = $('#backBtn');
+      if (back) back.addEventListener('click', startDaily);
+    }
+  }
+
+  function renderZones() {
+    const g = $('#zones');
+    if (!g.childElementCount) {
+      let h = '';
+      for (let z = 0; z < 9; z++) {
+        const c = z % 3, r = Math.floor(z / 3);
+        h += `<rect class="zone" data-z="${z}" x="${83 + c * 78.3}" y="${43 + r * 43}" width="76.3" height="41" rx="4"><title>${ZONE_NAMES[z]}</title></rect>`;
+      }
+      g.innerHTML = h;
+      g.addEventListener('click', (e) => {
+        const z = e.target.closest('.zone');
+        if (!z || phase() !== 'aim' || busy) return;
+        aim.zone = +z.dataset.z;
+        renderZones();
+        const hint = $('#aimHint');
+        if (hint) hint.innerHTML = 'Aiming: <b>' + ZONE_NAMES[aim.zone] + '</b>';
+        const sb = $('#shootBtn');
+        if (sb) sb.disabled = false;
+      });
+    }
+    g.querySelectorAll('.zone').forEach((r) => r.classList.toggle('sel', phase() === 'aim' && +r.dataset.z === aim.zone));
+  }
+
+  function render() { renderBoard(); renderPanel(); renderZones(); }
+
+  // ---------- Animation ----------
+  const BALL_START = { x: 200, y: 233 };
+  const zonePoint = (z) => ({ x: 122 + (z % 3) * 78, y: 64 + Math.floor(z / 3) * 43 });
+
+  function tween(ms, fn) {
+    ms *= SPEED;
+    return new Promise((resolve) => {
+      const t0 = performance.now();
+      const step = (now) => {
+        const t = Math.min(1, (now - t0) / ms);
+        fn(t);
+        if (t < 1) requestAnimationFrame(step); else resolve();
+      };
+      requestAnimationFrame(step);
+    });
+  }
+  const bez = (p0, p1, p2, t) => ({
+    x: (1 - t) * (1 - t) * p0.x + 2 * (1 - t) * t * p1.x + t * t * p2.x,
+    y: (1 - t) * (1 - t) * p0.y + 2 * (1 - t) * t * p1.y + t * t * p2.y,
+  });
+
+  function placeBall(p, scale, spin) {
+    $('#ball').setAttribute('transform', `translate(${p.x.toFixed(1)},${p.y.toFixed(1)}) scale(${scale.toFixed(3)})`);
+    $('#ballSpin').setAttribute('transform', `rotate(${spin.toFixed(0)})`);
+  }
+  function placeShadow(x, y, s, o) {
+    const sh = $('#shadow');
+    sh.setAttribute('cx', x.toFixed(1)); sh.setAttribute('cy', y.toFixed(1));
+    sh.setAttribute('rx', (9 * s).toFixed(1)); sh.setAttribute('ry', (2.6 * s).toFixed(1));
+    sh.setAttribute('opacity', o);
+  }
+  function keeperPose(target, t) {
+    // target: {x, y, angle}; t in [0,1]. Keeper body centre is 36px above the feet.
+    const x = lerp(200, target.x, t), y = lerp(172, Math.min(target.y + 36, 176), t), a = lerp(0, target.angle, t);
+    $('#keeper').setAttribute('transform', `translate(${x.toFixed(1)},${y.toFixed(1)}) rotate(${a.toFixed(1)} 0 -36)`);
+  }
+  function diveTarget(z, reach) {
+    const p = zonePoint(z), c = z % 3, r = Math.floor(z / 3);
+    const angle = c === 0 ? -72 + r * 6 : c === 2 ? 72 - r * 6 : 0;
+    let x = lerp(200, p.x, reach), y = p.y;
+    if (c === 1) y = r === 0 ? p.y + 6 : r === 1 ? p.y + 10 : 140;
+    return { x, y, angle: angle * reach };
+  }
+  function setKeeperKit(team) {
+    const col = team === 'you' ? '#4cc3ff' : '#ff8a3d', dark = team === 'you' ? '#1d6f99' : '#a8521c';
+    document.querySelectorAll('#keeper .kit').forEach((e) => e.setAttribute('fill', col));
+    document.querySelectorAll('#keeper .kit-dark').forEach((e) => e.setAttribute('fill', dark));
+  }
+  function resetScene() {
+    placeBall(BALL_START, 1, 0);
+    placeShadow(200, 241, 1, .33);
+    keeperPose({ x: 200, y: 136, angle: 0 }, 0);
+    $('#ball').style.opacity = 1;
+    const b = $('#banner'); b.classList.remove('show');
+  }
+  function showBanner(text, good) {
+    const b = $('#banner');
+    b.textContent = text;
+    b.setAttribute('fill', good ? '#3ddc84' : '#ff6464');
+    b.classList.add('show');
+  }
+
+  async function animateKick({ zone, type, outcome, shooter }) {
+    resetScene();
+    setKeeperKit(shooter === 'you' ? 'rival' : 'you');
+    await delay(250);
+    const r = rng(game.seed + ':anim:' + shooter + ':' + (shooter === 'you' ? game.you.length : game.rival.length));
+    const tz = zonePoint(zone), col = zone % 3, row = Math.floor(zone / 3);
+    const side = col === 0 ? -1 : col === 2 ? 1 : (r() < .5 ? -1 : 1);
+    let end = { ...tz }, after = null, keeperZone, reach = 1;
+
+    if (outcome === 'goal') {
+      // keeper guesses wrong: dives to a different column
+      const cols = [0, 1, 2].filter((c) => c !== col);
+      const kc = type === 'chip' ? (col === 1 ? (r() < .5 ? 0 : 2) : 2 - col) : cols[Math.floor(r() * cols.length)];
+      keeperZone = Math.min(8, Math.floor(r() * 3) * 3 + kc);
+      after = { x: tz.x + (r() - .5) * 10, y: 166 };
+    } else if (outcome === 'save') {
+      keeperZone = zone;
+      end = { x: lerp(200, tz.x, .92), y: tz.y + 2 };
+      after = row === 0 ? { x: tz.x + side * 30, y: 10 } : { x: col === 1 ? 200 + side * 60 : tz.x + side * 110, y: 205 };
+    } else if (outcome === 'wide') {
+      end = { x: side < 0 ? 52 : 348, y: Math.max(tz.y, 90) };
+      keeperZone = side < 0 ? 3 : 5; reach = .55;
+    } else if (outcome === 'over') {
+      end = { x: tz.x, y: 14 };
+      keeperZone = col; reach = .5;
+    } else { // post / bar
+      end = col === 1 ? { x: tz.x, y: 39 } : { x: side < 0 ? 79 : 321, y: tz.y };
+      after = col === 1 ? { x: tz.x + side * 40, y: 205 } : { x: (side < 0 ? 79 : 321) - side * 35, y: 222 };
+      keeperZone = col === 1 ? (r() < .5 ? 3 : 5) : 4; reach = .7;
+    }
+
+    const shot = SHOTS[type];
+    const mid = { x: (BALL_START.x + end.x) / 2, y: (BALL_START.y + end.y) / 2 };
+    let ctrl = { ...mid };
+    if (type === 'chip') ctrl = { x: mid.x, y: Math.min(BALL_START.y, end.y) - 110 };
+    else if (type === 'curl') ctrl = { x: mid.x + (end.x <= 200 ? 95 : -95), y: mid.y + 10 };
+    else if (type === 'power') ctrl = { x: mid.x, y: mid.y + 8 };
+
+    const kt = diveTarget(keeperZone, reach);
+    const ballAnim = tween(shot.dur, (t) => {
+      const e = type === 'chip' ? easeInOut(t) : easeOut(t);
+      const p = bez(BALL_START, ctrl, end, e);
+      placeBall(p, lerp(1, .62, e), e * 720);
+      placeShadow(p.x, lerp(241, 174, e), lerp(1, .6, e), lerp(.33, .15, e));
+    });
+    const keeperDelay = type === 'chip' ? shot.dur * .05 : shot.dur * .12;
+    const keeperDur = type === 'chip' ? shot.dur * .55 : shot.dur * .8;
+    const keeperAnim = delay(keeperDelay).then(() => tween(keeperDur, (t) => keeperPose(kt, easeOut(t))));
+    await Promise.all([ballAnim, keeperAnim]);
+
+    if (outcome === 'goal') $('#net').classList.remove('shake'), void $('#net').getBBox(), $('#net').classList.add('shake');
+    if (after) {
+      const from = { ...end };
+      await tween(outcome === 'goal' ? 260 : 380, (t) => {
+        const e = easeOut(t);
+        const p = { x: lerp(from.x, after.x, e), y: lerp(from.y, after.y, e) - (outcome === 'goal' ? 0 : Math.sin(e * Math.PI) * 18) };
+        placeBall(p, outcome === 'goal' ? .6 : lerp(.62, .8, e), 720 + e * 360);
+      });
+    } else {
+      await tween(220, (t) => { $('#ball').style.opacity = 1 - t; });
+    }
+
+    const goodForYou = shooter === 'you' ? outcome === 'goal' : outcome !== 'goal';
+    const words = { goal: 'GOAL!', save: 'SAVED!', wide: 'WIDE!', over: 'OVER!', post: col === 1 && outcome === 'post' ? 'OFF THE BAR!' : 'OFF THE POST!' };
+    showBanner(words[outcome], goodForYou);
+    setComment(commentary(shooter, zone, type, outcome));
+    await delay(1100);
+  }
+
+  function commentary(shooter, zone, type, outcome) {
+    const who = shooter === 'you' ? 'You' : game.rivalName;
+    const where = ZONE_NAMES[zone];
+    const how = SHOTS[type].desc[shooter === 'you' ? 0 : 1];
+    if (outcome === 'goal') {
+      if (type === 'chip') return `${who} ${how} ${where} as the keeper dives. Cheeky!`;
+      return `${who} ${how} ${where}. The keeper goes the wrong way.`;
+    }
+    if (outcome === 'save') return shooter === 'you' ? `Their keeper reads it and saves ${where}.` : `Your keeper guesses right and saves ${where}!`;
+    if (outcome === 'wide') return `${who} drag${shooter === 'you' ? '' : 's'} it wide.`;
+    if (outcome === 'over') return `${who} blaze${shooter === 'you' ? '' : 's'} it over the bar.`;
+    return `${who} hit${shooter === 'you' ? '' : 's'} the woodwork!`;
+  }
+
+  // ---------- Flow ----------
+  async function submitAnswer(text) {
+    if (busy || phase() !== 'question') return;
+    const k = game.you.length;
+    const id = game.ids[k];
+    const q = BANK[id];
+    const correct = isCorrect(text, q);
+    if (correct) {
+      game.you.push({ id, given: text, correct: true, done: false });
+      aim = { zone: null, type: aim.type || 'placed' };
+      save();
+      setComment('');
+      render();
+      return;
+    }
+    const plan = missPlan(k);
+    game.you.push({ id, given: text, correct: false, done: true, ...plan });
+    save();
+    busy = true;
+    $('#panel').innerHTML = `<div class="feedback bad">✕ ${text.trim() ? 'Not quite.' : 'Skipped.'}<small>The answer was <b>${esc(q[2])}</b>.</small></div>`;
+    renderBoard();
+    await animateKick({ ...plan, shooter: 'you' });
+    busy = false;
+    await afterYourKick();
+  }
+
+  async function shoot() {
+    if (busy || phase() !== 'aim' || aim.zone == null) return;
+    const k = game.you[game.you.length - 1];
+    Object.assign(k, { zone: aim.zone, type: aim.type, outcome: 'goal', done: true });
+    save();
+    busy = true;
+    $('#stage').classList.remove('aiming');
+    renderZones();
+    $('#panel').innerHTML = `<div class="feedback good">${SHOTS[aim.type].icon} ${SHOTS[aim.type].label} shot, ${ZONE_NAMES[aim.zone]}…</div>`;
+    renderBoard();
+    await animateKick({ zone: aim.zone, type: aim.type, outcome: 'goal', shooter: 'you' });
+    busy = false;
+    aim.zone = null;
+    await afterYourKick();
+  }
+
+  async function afterYourKick() {
+    const s = status();
+    if (s !== 'ongoing') return finish(s);
+    await rivalKick();
+  }
+
+  async function rivalKick() {
+    busy = true;
+    render();
+    const plan = rivalPlan(game.rival.length);
+    game.rival.push(plan);
+    save();
+    await delay(500);
+    await animateKick({ ...plan, shooter: 'rival' });
+    busy = false;
+    const s = status();
+    if (s !== 'ongoing') return finish(s);
+    resetScene();
+    setComment('');
+    render();
+  }
+
+  function finish(result) {
+    game.over = true;
+    game.result = result;
+    if (game.mode === 'daily' && !game.counted) { recordStats(); game.counted = true; }
+    save();
+    render();
+    setTimeout(showEnd, 700 * SPEED);
+  }
+
+  // ---------- Stats ----------
+  function getStats() {
+    return store.get('stats', { played: 0, wins: 0, draws: 0, streak: 0, best: 0, goals: 0, kicks: 0, lastWinDay: null, history: {} });
+  }
+  function recordStats() {
+    const s = getStats();
+    s.played++;
+    s.goals += goals(game.you);
+    s.kicks += game.you.length;
+    if (game.result === 'won') {
+      s.wins++;
+      s.streak = s.lastWinDay === game.dayNo - 1 ? s.streak + 1 : 1;
+      s.lastWinDay = game.dayNo;
+      s.best = Math.max(s.best, s.streak);
+    } else if (game.result === 'draw') {
+      s.draws++;
+    } else {
+      s.streak = 0;
+    }
+    s.history = s.history || {};
+    s.history[game.dayNo] = game.result;
+    store.set('stats', s);
+  }
+  function liveStreak(s) {
+    const today = dayNumber(todayKey());
+    return s.lastWinDay != null && s.lastWinDay >= today - 1 ? s.streak : 0;
+  }
+  function statsHTML() {
+    const s = getStats();
+    const pct = s.played ? Math.round((s.wins / s.played) * 100) : 0;
+    const acc = s.kicks ? Math.round((s.goals / s.kicks) * 100) : 0;
+    return `<div class="stats">
+      <div><b>${s.played}</b><span>Played</span></div>
+      <div><b>${pct}</b><span>Win %</span></div>
+      <div><b>${liveStreak(s)}</b><span>Streak</span></div>
+      <div><b>${s.best}</b><span>Best</span></div>
+      <div><b>${acc}</b><span>Score %</span></div>
+    </div>`;
+  }
+
+  // ---------- End screen & share ----------
+  function resultTitle() {
+    const y = goals(game.you), r = goals(game.rival);
+    if (game.result === 'won') return `🏆 You win ${y}–${r}!`;
+    if (game.result === 'lost') return `😩 ${game.rivalName} win ${r}–${y}.`;
+    return `🤝 Honours even at ${y}–${r}.`;
+  }
+  function shareText() {
+    const row = (arr) => arr.map((k) => (k.outcome === 'goal' ? '⚽' : '❌')).join('');
+    const y = goals(game.you), r = goals(game.rival);
+    const res = game.result === 'won' ? 'W' : game.result === 'lost' ? 'L' : 'D';
+    const sd = Math.max(game.you.length, game.rival.length) > REG ? ' (sudden death)' : '';
+    return `Spot Kick #${game.dayNo} 🥅 ${res} ${y}–${r}${sd}\nMe  ${row(game.you)}\nThem ${row(game.rival)}`;
+  }
+  let countdownTimer = null;
+  function untilMidnight() {
+    const now = new Date(), next = new Date(now); next.setHours(24, 0, 0, 0);
+    const s = Math.max(0, Math.floor((next - now) / 1000));
+    return [Math.floor(s / 3600), Math.floor((s % 3600) / 60), s % 60].map((n) => String(n).padStart(2, '0')).join(':');
+  }
+  function showEnd() {
+    const y = goals(game.you), r = goals(game.rival);
+    const sd = Math.max(game.you.length, game.rival.length) > REG;
+    const recap = game.you.map((k) => {
+      const q = BANK[k.id];
+      const given = k.given && k.given.trim() ? esc(k.given.trim()) : '<i>skipped</i>';
+      return `<li><span class="mk ${k.correct ? 'g' : 'm'}">${k.correct ? '✓' : '✕'}</span><div>${esc(q[1])}<div class="a">${k.correct ? 'Answer: ' + esc(q[2]) : 'You said ' + given + '. Answer: <b>' + esc(q[2]) + '</b>'}</div></div></li>`;
+    }).join('');
+    $('#endBody').innerHTML = `
+      <button class="x" data-close aria-label="Close">×</button>
+      <h2>${game.result === 'won' ? 'Full time: you win!' : game.result === 'lost' ? 'Full time: unlucky.' : 'Full time: a draw.'}</h2>
+      <div class="result-score"><span class="y">${y}</span> – <span class="r">${r}</span></div>
+      <div class="result-sub">vs ${esc(game.rivalName)}${sd ? ' · after sudden death' : ''}${game.mode === 'practice' ? ' · practice' : ''}</div>
+      <ul class="recap">${recap}</ul>
+      ${game.mode === 'daily' ? statsHTML() + `<div class="next">Next shootout in<b id="countdown">${untilMidnight()}</b></div>` : ''}
+      <div class="actions">
+        ${game.mode === 'daily' ? '<button class="btn" id="shareBtn">Share result</button>' : '<button class="btn" id="againBtn">Practice again</button>'}
+        <button class="btn ghost" id="practiceBtn2">${game.mode === 'daily' ? 'Practice mode' : 'Back to daily'}</button>
+      </div>`;
+    const dlg = $('#endDlg');
+    if (!dlg.open) dlg.showModal();
+    const sb = $('#shareBtn'); if (sb) sb.addEventListener('click', share);
+    const ab = $('#againBtn'); if (ab) ab.addEventListener('click', () => { dlg.close(); startPractice(); });
+    $('#practiceBtn2').addEventListener('click', () => { dlg.close(); game.mode === 'daily' ? startPractice() : startDaily(); });
+    clearInterval(countdownTimer);
+    countdownTimer = setInterval(() => { const c = $('#countdown'); if (c) c.textContent = untilMidnight(); }, 1000);
+  }
+  async function share() {
+    const text = shareText();
+    try {
+      if (navigator.share && matchMedia('(pointer: coarse)').matches) { await navigator.share({ text }); return; }
+    } catch (e) { if (e && e.name === 'AbortError') return; }
+    try { await navigator.clipboard.writeText(text); toast('Result copied to clipboard'); }
+    catch (e) {
+      const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); toast('Result copied to clipboard'); } catch (e2) { toast('Copy failed'); }
+      ta.remove();
+    }
+  }
+  let toastTimer = null;
+  function toast(t) {
+    const el = $('#toast'); el.textContent = t; el.classList.add('show');
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 1800);
+  }
+
+  // ---------- Modes ----------
+  function startDaily() {
+    game = loadDaily();
+    aim = { zone: null, type: 'placed' };
+    resetScene(); setComment(''); render();
+    if (phase() === 'rival') rivalKick();
+  }
+  function startPractice() {
+    game = newGame('practice');
+    aim = { zone: null, type: 'placed' };
+    resetScene(); setComment('Practice shootout: random questions, no effect on your stats.'); render();
+  }
+
+  // ---------- Wire up ----------
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('[data-close]')) e.target.closest('dialog').close();
+  });
+  document.querySelectorAll('dialog').forEach((d) => d.addEventListener('click', (e) => { if (e.target === d) d.close(); }));
+  $('#helpBtn').addEventListener('click', () => $('#helpDlg').showModal());
+  $('#statsBtn').addEventListener('click', () => {
+    $('#statsBody').innerHTML = `<button class="x" data-close aria-label="Close">×</button><h2>Your stats</h2>${statsHTML()}
+      <div class="next">Next shootout in<b id="countdown">${untilMidnight()}</b></div>
+      <button class="btn block" data-close>Close</button>`;
+    $('#statsDlg').showModal();
+    clearInterval(countdownTimer);
+    countdownTimer = setInterval(() => { const c = $('#countdown'); if (c) c.textContent = untilMidnight(); }, 1000);
+  });
+
+  // Expose internals for tests
+  window.__spotkick = { isCorrect, norm, dailyIds, BANK, get game() { return game; } };
+
+  if (!BANK.length) { $('#panel').textContent = 'Question bank failed to load.'; return; }
+  startDaily();
+  if (!store.get('seenHelp', false)) { store.set('seenHelp', true); $('#helpDlg').showModal(); }
+})();
+</script>
+</body>
+</html>
