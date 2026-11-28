@@ -58,6 +58,7 @@
   .dot { width: 22px; height: 22px; border-radius: 50%; border: 2px solid #ffffff33; display: grid; place-items: center; font-size: 12px; font-weight: 900; }
   .dot.goal { background: var(--good); border-color: var(--good); color: #062; }
   .dot.miss { background: var(--bad); border-color: var(--bad); color: #400; }
+  .dot.saved { background: var(--you); border-color: var(--you); font-size: 11px; }
   .dot.now { border-color: var(--accent); box-shadow: 0 0 0 3px #f5c54233; }
   .dot.sd { border-style: dashed; }
   .sdnote { font-size: 12px; color: var(--accent); font-weight: 700; text-align: center; margin-top: 2px; }
@@ -229,10 +230,10 @@
     <h2>How to play</h2>
     <p>Every day there's a new penalty shootout against a new rival team. Everyone gets the same questions.</p>
     <ol>
-      <li><b>Answer the trivia question</b> by typing it in. Small typos are fine.</li>
+      <li><b>Your kick:</b> type the answer to the trivia question. Small typos are fine.</li>
       <li><b>Right answer?</b> Pick a spot in the goal and your shot type, then shoot. It's a goal.</li>
       <li><b>Wrong answer, or skip?</b> Your kick is saved or missed.</li>
-      <li>The rivals take a kick after each of yours.</li>
+      <li><b>Their kick:</b> you're in goal. Answer a question for a chance to save it: get it right and pick which way to dive (left, centre or right). Guess where they shoot and you save it. Get it wrong and you're rooted to your line.</li>
       <li>Best of <b>5 kicks</b> each. If it's still level, it goes to <b>sudden death</b>. The shootout ends early once one side can't catch up.</li>
     </ol>
     <p>Questions get harder as the shootout goes on. You get one shootout a day; come back tomorrow to keep your streak alive. Practice mode opens up after you finish.</p>
@@ -524,8 +525,9 @@ window.SPOTKICK_QUESTIONS = [
   const LAUNCH = Date.UTC(2026, 10, 28);        // Day #1
   const REG = 5;                                 // regulation kicks per side
   const MAX_KICKS = 15;                          // safety cap for sudden death
-  const RIVAL_RATE = 0.72;                       // rival conversion rate
+  const RIVAL_ON_TARGET = 0.8;                   // share of rival kicks that are on target
   const STORE = 'spotkick:v1:';
+  const STATE_VERSION = 2;
   const RIVALS = [
     'Northbridge Rovers', 'Harbour Athletic', 'Kingsmoor Town', 'Redcliff United', 'Ashford Wanderers',
     'Valemont FC', 'Ironbridge City', 'Sable Bay', 'Crestwood Albion', 'Port Linden', 'Highgate Rangers',
@@ -540,6 +542,11 @@ window.SPOTKICK_QUESTIONS = [
   };
   const SHOT_KEYS = Object.keys(SHOTS);
   const ZONE_NAMES = ['top left', 'top centre', 'top right', 'left', 'down the middle', 'right', 'bottom left', 'bottom centre', 'bottom right'];
+  const DIVES = [
+    { label: 'Dive left', icon: '⬅️', name: 'left' },
+    { label: 'Stay centre', icon: '⬆️', name: 'centre' },
+    { label: 'Dive right', icon: '➡️', name: 'right' },
+  ];
   const DIFF_NAMES = { 1: 'Easy', 2: 'Medium', 3: 'Hard' };
   const REDUCED = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const SPEED = REDUCED ? 0.35 : 1;
@@ -631,21 +638,25 @@ window.SPOTKICK_QUESTIONS = [
   }
 
   // ---------- Question selection ----------
+  // Each round uses two questions: one for your shot, one for your save attempt.
+  // Question slot q: round k = q >> 1, role = q & 1 (0 = shoot, 1 = save).
   const POOLS = {};
   [1, 2, 3].forEach((d) => {
     const ids = [];
     BANK.forEach((q, i) => { if (q[0] === d) ids.push(i); });
     POOLS[d] = shuffle(ids, rng('spotkick-pools-v1-' + d));
   });
-  const REG_PLAN = [[1, 0], [1, 1], [2, 0], [2, 1], [3, 0]]; // [difficulty, slot]
-  const PER_DAY = { 1: 2, 2: 2, 3: 1 };
+  const ROUND_DIFF = [1, 1, 2, 2, 3];
+  const PER_DAY = { 1: 4, 2: 4, 3: 2 };
+  const SLOTS = MAX_KICKS * 2;
 
-  function dailyIds(dayNo, count) {
-    const used = new Set(), out = [];
-    for (let k = 0; k < count; k++) {
+  function dailyIds(dayNo, count = SLOTS) {
+    const used = new Set(), out = [], seen = { 1: 0, 2: 0, 3: 0 };
+    for (let q = 0; q < count; q++) {
+      const k = q >> 1;
       let d, pos;
-      if (k < REG) { [d, pos] = REG_PLAN[k]; pos = dayNo * PER_DAY[d] + pos; }
-      else { const j = k - REG; d = j % 2 === 0 ? 2 : 3; pos = -(1 + dayNo * 3 + Math.floor(j / 2)); }
+      if (k < REG) { d = ROUND_DIFF[k]; pos = dayNo * PER_DAY[d] + seen[d]++; }
+      else { const j = q - REG * 2; d = j % 2 === 0 ? 2 : 3; pos = -(1 + dayNo * 4 + (j >> 1)); }
       const pool = POOLS[d];
       let id = pool[mod(pos, pool.length)], step = 0;
       while (used.has(id) && step < pool.length) { step++; id = pool[mod(pos + step, pool.length)]; }
@@ -655,17 +666,23 @@ window.SPOTKICK_QUESTIONS = [
   }
   function practiceIds(seed) {
     const r = rng(seed);
-    const pick = (d) => shuffle(POOLS[d], r);
-    const e = pick(1), m = pick(2), h = pick(3);
-    const out = [e[0], e[1], m[0], m[1], h[0]];
-    for (let j = 0; j < MAX_KICKS - REG; j++) out.push(j % 2 === 0 ? m[2 + (j >> 1)] : h[1 + (j >> 1)]);
+    const pools = { 1: shuffle(POOLS[1], r), 2: shuffle(POOLS[2], r), 3: shuffle(POOLS[3], r) };
+    const next = { 1: 0, 2: 0, 3: 0 }, out = [];
+    for (let q = 0; q < SLOTS; q++) {
+      const k = q >> 1;
+      const d = k < REG ? ROUND_DIFF[k] : (q % 2 === 0 ? 2 : 3);
+      out.push(pools[d][next[d]++ % pools[d].length]);
+    }
     return out;
   }
+  const shootQ = (k) => game.ids[k * 2];
+  const saveQ = (k) => game.ids[k * 2 + 1];
 
   // ---------- Game state ----------
   let game = null;
   let busy = false;
   let aim = { zone: null, type: 'placed' };
+  let dive = null;
 
   function newGame(mode) {
     const key = todayKey();
@@ -673,9 +690,9 @@ window.SPOTKICK_QUESTIONS = [
     const seed = mode === 'daily' ? 'daily:' + key : 'practice:' + Date.now() + ':' + Math.random();
     const r = rng(seed + ':rival-name');
     return {
-      v: 1, mode, key, dayNo, seed,
+      v: STATE_VERSION, mode, key, dayNo, seed,
       rivalName: mode === 'daily' ? RIVALS[mod(dayNo, RIVALS.length)] : RIVALS[Math.floor(r() * RIVALS.length)],
-      ids: mode === 'daily' ? dailyIds(dayNo, MAX_KICKS) : practiceIds(seed),
+      ids: mode === 'daily' ? dailyIds(dayNo) : practiceIds(seed),
       you: [], rival: [], over: false, result: null, counted: false,
     };
   }
@@ -684,12 +701,16 @@ window.SPOTKICK_QUESTIONS = [
   function loadDaily() {
     const saved = store.get('game', null);
     const key = todayKey();
-    if (saved && saved.v === 1 && saved.key === key) return saved;
+    if (saved && saved.key === key) {
+      if (saved.v === STATE_VERSION) return saved;
+      if (saved.over) return saved;            // finished before the save update: keep the result
+    }
     return newGame('daily');
   }
 
-  const goals = (arr) => arr.filter((k) => (k.done !== false) && k.outcome === 'goal').length;
-  const taken = (arr) => arr.filter((k) => k.done !== false).length;
+  const isDone = (k) => k.done !== false;
+  const goals = (arr) => arr.filter((k) => isDone(k) && k.outcome === 'goal').length;
+  const taken = (arr) => arr.filter(isDone).length;
 
   function status() {
     const yt = taken(game.you), rt = taken(game.rival), yg = goals(game.you), rg = goals(game.rival);
@@ -706,11 +727,14 @@ window.SPOTKICK_QUESTIONS = [
     return 'ongoing';
   }
 
+  // question → aim → (rival kick) save-question → dive → …
   function phase() {
     if (game.over) return 'done';
-    const last = game.you[game.you.length - 1];
-    if (last && last.done === false) return 'aim';
-    if (game.you.length > game.rival.length) return 'rival';
+    const lastY = game.you[game.you.length - 1];
+    if (lastY && !isDone(lastY)) return 'aim';
+    const lastR = game.rival[game.rival.length - 1];
+    if (lastR && !isDone(lastR)) return 'dive';
+    if (game.you.length > game.rival.length) return 'save';
     return 'question';
   }
 
@@ -719,32 +743,45 @@ window.SPOTKICK_QUESTIONS = [
     const styles = ['save', 'save', 'save', 'wide', 'over', 'post'];
     return { zone: Math.floor(r() * 9), type: SHOT_KEYS[Math.floor(r() * 4)], outcome: styles[Math.floor(r() * styles.length)] };
   }
+  // The rival's kick is fixed by the seed; your answer and dive decide whether it's saved.
   function rivalPlan(i) {
     const r = rng(game.seed + ':rival:' + i);
-    const scored = r() < RIVAL_RATE;
+    const onTarget = r() < RIVAL_ON_TARGET;
     const zone = Math.floor(r() * 9);
     const type = SHOT_KEYS[Math.floor(r() * 4)];
-    const styles = ['save', 'save', 'save', 'wide', 'over', 'post'];
-    return { zone, type, outcome: scored ? 'goal' : styles[Math.floor(r() * styles.length)] };
+    const misses = ['wide', 'over', 'post'];
+    return { zone, type, offTarget: onTarget ? null : misses[Math.floor(r() * misses.length)] };
+  }
+  function resolveRival(plan, diveCol) {
+    if (plan.offTarget) return plan.offTarget;
+    if (diveCol != null && diveCol === plan.zone % 3) return 'save';
+    return 'goal';
   }
 
   // ---------- Rendering ----------
   function renderBoard() {
     const ph = phase();
-    const n = Math.max(REG, game.you.length + (ph === 'question' ? 1 : 0), game.rival.length + (ph === 'rival' ? 1 : 0));
-    const dots = (arr, isNow) => {
+    const n = Math.max(REG, game.you.length + (ph === 'question' ? 1 : 0), game.rival.length + (ph === 'save' ? 1 : 0));
+    const mark = (k, rivalRow) => {
+      if (k.outcome === 'goal') return ['goal', '✓'];
+      if (rivalRow && k.outcome === 'save') return ['miss saved', '🧤'];
+      return ['miss', '✕'];
+    };
+    const dots = (arr, isNow, rivalRow) => {
       let h = '';
       for (let i = 0; i < n; i++) {
         const k = arr[i];
         let cls = 'dot' + (i >= REG ? ' sd' : ''), txt = '';
-        if (k && k.done !== false) { cls += k.outcome === 'goal' ? ' goal' : ' miss'; txt = k.outcome === 'goal' ? '✓' : '✕'; }
+        if (k && isDone(k)) { const [c, t] = mark(k, rivalRow); cls += ' ' + c; txt = t; }
         else if (isNow(i)) cls += ' now';
-        h += `<span class="${cls}" aria-label="Kick ${i + 1}: ${k && k.done !== false ? (k.outcome === 'goal' ? 'scored' : 'missed') : 'not taken'}">${txt}</span>`;
+        h += `<span class="${cls}" aria-label="Kick ${i + 1}: ${k && isDone(k) ? (k.outcome === 'goal' ? 'scored' : k.outcome === 'save' && rivalRow ? 'saved by you' : 'missed') : 'not taken'}">${txt}</span>`;
       }
       return h;
     };
-    $('#youDots').innerHTML = dots(game.you, (i) => !game.over && (ph === 'question' || ph === 'aim') && i === game.you.length - (ph === 'aim' ? 1 : 0));
-    $('#rivalDots').innerHTML = dots(game.rival, (i) => !game.over && ph === 'rival' && i === game.rival.length);
+    const youNow = game.you.length - (ph === 'aim' ? 1 : 0);
+    const rivalNow = game.rival.length - (ph === 'dive' ? 1 : 0);
+    $('#youDots').innerHTML = dots(game.you, (i) => (ph === 'question' || ph === 'aim') && i === youNow, false);
+    $('#rivalDots').innerHTML = dots(game.rival, (i) => (ph === 'save' || ph === 'dive') && i === rivalNow, true);
     $('#youScore').textContent = goals(game.you);
     $('#rivalScore').textContent = goals(game.rival);
     $('#rivalName').textContent = game.rivalName;
@@ -758,27 +795,33 @@ window.SPOTKICK_QUESTIONS = [
 
   function setComment(t) { $('#comment').textContent = t || ''; }
 
+  function questionForm(label, q, skipText) {
+    return `
+      <div class="kicker"><span>${label}</span><span class="diff d${q[0]}">${DIFF_NAMES[q[0]]}</span></div>
+      <div class="q" id="qText">${esc(q[1])}</div>
+      <form class="answer" id="answerForm" autocomplete="off">
+        <label class="sr" for="answer">Your answer</label>
+        <input type="text" id="answer" placeholder="Type your answer" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go">
+        <button class="btn" type="submit">Answer</button>
+      </form>
+      <button class="link" id="skipBtn" type="button">${skipText}</button>`;
+  }
+  function wireForm(onSubmit) {
+    const input = $('#answer');
+    $('#answerForm').addEventListener('submit', (e) => { e.preventDefault(); if (input.value.trim()) onSubmit(input.value); });
+    $('#skipBtn').addEventListener('click', () => onSubmit(''));
+    if (matchMedia('(hover: hover)').matches) input.focus({ preventScroll: true });
+  }
+
   function renderPanel() {
     const ph = phase();
     const p = $('#panel');
-    $('#stage').classList.toggle('aiming', ph === 'aim' && !busy);
+    $('#stage').classList.toggle('aiming', (ph === 'aim' || ph === 'dive') && !busy);
     if (ph === 'question') {
       const k = game.you.length;
-      const q = BANK[game.ids[k]];
-      const sd = k >= REG;
-      p.innerHTML = `
-        <div class="kicker"><span>${sd ? 'Sudden death · Kick ' + (k + 1) : 'Kick ' + (k + 1) + ' of ' + REG}</span><span class="diff d${q[0]}">${DIFF_NAMES[q[0]]}</span></div>
-        <div class="q" id="qText">${esc(q[1])}</div>
-        <form class="answer" id="answerForm" autocomplete="off">
-          <label class="sr" for="answer">Your answer</label>
-          <input type="text" id="answer" placeholder="Type your answer" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go">
-          <button class="btn" type="submit">Answer</button>
-        </form>
-        <button class="link" id="skipBtn" type="button">I don't know (take the miss)</button>`;
-      const input = $('#answer');
-      $('#answerForm').addEventListener('submit', (e) => { e.preventDefault(); if (input.value.trim()) submitAnswer(input.value); });
-      $('#skipBtn').addEventListener('click', () => submitAnswer(''));
-      if (matchMedia('(hover: hover)').matches) input.focus({ preventScroll: true });
+      const label = '⚽ Your shot · ' + (k >= REG ? 'Sudden death, kick ' + (k + 1) : 'Kick ' + (k + 1) + ' of ' + REG);
+      p.innerHTML = questionForm(label, BANK[shootQ(k)], "I don't know (take the miss)");
+      wireForm(submitAnswer);
     } else if (ph === 'aim') {
       const k = game.you[game.you.length - 1];
       const q = BANK[k.id];
@@ -794,9 +837,23 @@ window.SPOTKICK_QUESTIONS = [
         p.querySelectorAll('.shot').forEach((x) => x.setAttribute('aria-pressed', x === b));
       }));
       $('#shootBtn').addEventListener('click', shoot);
-      renderZones();
-    } else if (ph === 'rival') {
-      p.innerHTML = `<div class="feedback">${esc(game.rivalName)} step up…</div>`;
+    } else if (ph === 'save') {
+      const k = game.rival.length;
+      const label = '🧤 Save chance · ' + (k >= REG ? 'Sudden death, kick ' + (k + 1) : 'Kick ' + (k + 1) + ' of ' + REG);
+      p.innerHTML = questionForm(label, BANK[saveQ(k)], "I don't know (let them shoot)") +
+        '<p class="hint" style="margin:8px 0 0">Answer right and you get to pick which way to dive.</p>';
+      wireForm(submitSaveAnswer);
+    } else if (ph === 'dive') {
+      const k = game.rival[game.rival.length - 1];
+      const q = BANK[k.id];
+      p.innerHTML = `
+        <div class="feedback good">✓ Correct: ${esc(q[2])}<small>Guess where ${esc(game.rivalName)} will shoot. Dive the right way to save it.</small></div>
+        <div class="shots dives" role="group" aria-label="Dive direction" style="grid-template-columns:repeat(3,1fr)">
+          ${DIVES.map((d, i) => `<button class="shot" type="button" data-dive="${i}" aria-pressed="${dive === i}"><span class="ic">${d.icon}</span>${d.label}</button>`).join('')}
+        </div>
+        <button class="btn block" id="diveBtn" ${dive == null ? 'disabled' : ''}>Dive! 🧤</button>`;
+      p.querySelectorAll('[data-dive]').forEach((b) => b.addEventListener('click', () => pickDive(+b.dataset.dive)));
+      $('#diveBtn').addEventListener('click', doDive);
     } else {
       p.innerHTML = `
         <div class="feedback ${game.result === 'won' ? 'good' : game.result === 'lost' ? 'bad' : ''}">${resultTitle()}</div>
@@ -812,18 +869,38 @@ window.SPOTKICK_QUESTIONS = [
     }
   }
 
+  function pickDive(i) {
+    dive = i;
+    document.querySelectorAll('[data-dive]').forEach((x) => x.setAttribute('aria-pressed', +x.dataset.dive === i));
+    const b = $('#diveBtn'); if (b) b.disabled = false;
+    renderZones();
+  }
+
+  // Aim mode shows 9 spots; dive mode shows 3 columns.
   function renderZones() {
     const g = $('#zones');
-    if (!g.childElementCount) {
+    const mode = phase() === 'dive' ? 'dive' : 'aim';
+    if (g.dataset.mode !== mode) {
       let h = '';
-      for (let z = 0; z < 9; z++) {
-        const c = z % 3, r = Math.floor(z / 3);
-        h += `<rect class="zone" data-z="${z}" x="${83 + c * 78.3}" y="${43 + r * 43}" width="76.3" height="41" rx="4"><title>${ZONE_NAMES[z]}</title></rect>`;
+      if (mode === 'aim') {
+        for (let z = 0; z < 9; z++) {
+          const c = z % 3, r = Math.floor(z / 3);
+          h += `<rect class="zone" data-z="${z}" x="${83 + c * 78.3}" y="${43 + r * 43}" width="76.3" height="41" rx="4"><title>${ZONE_NAMES[z]}</title></rect>`;
+        }
+      } else {
+        for (let c = 0; c < 3; c++) h += `<rect class="zone" data-d="${c}" x="${83 + c * 78.3}" y="43" width="76.3" height="127" rx="4"><title>${DIVES[c].label}</title></rect>`;
       }
       g.innerHTML = h;
+      g.dataset.mode = mode;
+    }
+    if (!g.dataset.wired) {
+      g.dataset.wired = '1';
       g.addEventListener('click', (e) => {
         const z = e.target.closest('.zone');
-        if (!z || phase() !== 'aim' || busy) return;
+        if (!z || busy) return;
+        const ph = phase();
+        if (ph === 'dive' && z.dataset.d != null) { pickDive(+z.dataset.d); return; }
+        if (ph !== 'aim' || z.dataset.z == null) return;
         aim.zone = +z.dataset.z;
         renderZones();
         const hint = $('#aimHint');
@@ -832,7 +909,10 @@ window.SPOTKICK_QUESTIONS = [
         if (sb) sb.disabled = false;
       });
     }
-    g.querySelectorAll('.zone').forEach((r) => r.classList.toggle('sel', phase() === 'aim' && +r.dataset.z === aim.zone));
+    const ph = phase();
+    g.querySelectorAll('.zone').forEach((r) => r.classList.toggle('sel',
+      (ph === 'aim' && r.dataset.z != null && +r.dataset.z === aim.zone) ||
+      (ph === 'dive' && r.dataset.d != null && +r.dataset.d === dive)));
   }
 
   function render() { renderBoard(); renderPanel(); renderZones(); }
@@ -899,7 +979,9 @@ window.SPOTKICK_QUESTIONS = [
     b.classList.add('show');
   }
 
-  async function animateKick({ zone, type, outcome, shooter }) {
+  // keeperCol: column the keeper dives to (0 left, 1 centre, 2 right); null = random/wrong way.
+  // rooted: the keeper doesn't move at all.
+  async function animateKick({ zone, type, outcome, shooter, keeperCol = null, rooted = false }) {
     resetScene();
     setKeeperKit(shooter === 'you' ? 'rival' : 'you');
     await delay(250);
@@ -929,6 +1011,7 @@ window.SPOTKICK_QUESTIONS = [
       after = col === 1 ? { x: tz.x + side * 40, y: 205 } : { x: (side < 0 ? 79 : 321) - side * 35, y: 222 };
       keeperZone = col === 1 ? (r() < .5 ? 3 : 5) : 4; reach = .7;
     }
+    if (keeperCol != null && outcome !== 'save') { keeperZone = row * 3 + keeperCol; reach = 1; }
 
     const shot = SHOTS[type];
     const mid = { x: (BALL_START.x + end.x) / 2, y: (BALL_START.y + end.y) / 2 };
@@ -946,10 +1029,10 @@ window.SPOTKICK_QUESTIONS = [
     });
     const keeperDelay = type === 'chip' ? shot.dur * .05 : shot.dur * .12;
     const keeperDur = type === 'chip' ? shot.dur * .55 : shot.dur * .8;
-    const keeperAnim = delay(keeperDelay).then(() => tween(keeperDur, (t) => keeperPose(kt, easeOut(t))));
+    const keeperAnim = rooted ? Promise.resolve() : delay(keeperDelay).then(() => tween(keeperDur, (t) => keeperPose(kt, easeOut(t))));
     await Promise.all([ballAnim, keeperAnim]);
 
-    if (outcome === 'goal') $('#net').classList.remove('shake'), void $('#net').getBBox(), $('#net').classList.add('shake');
+    if (outcome === 'goal') { const net = $('#net'); net.classList.remove('shake'); void net.getBBox(); net.classList.add('shake'); }
     if (after) {
       const from = { ...end };
       await tween(outcome === 'goal' ? 260 : 380, (t) => {
@@ -962,50 +1045,58 @@ window.SPOTKICK_QUESTIONS = [
     }
 
     const goodForYou = shooter === 'you' ? outcome === 'goal' : outcome !== 'goal';
-    const words = { goal: 'GOAL!', save: 'SAVED!', wide: 'WIDE!', over: 'OVER!', post: col === 1 && outcome === 'post' ? 'OFF THE BAR!' : 'OFF THE POST!' };
+    const words = { goal: 'GOAL!', save: shooter === 'rival' ? 'YOU SAVE IT!' : 'SAVED!', wide: 'WIDE!', over: 'OVER!', post: col === 1 ? 'OFF THE BAR!' : 'OFF THE POST!' };
     showBanner(words[outcome], goodForYou);
-    setComment(commentary(shooter, zone, type, outcome));
+    setComment(commentary(shooter, zone, type, outcome, keeperCol, rooted));
     await delay(1100);
   }
 
-  function commentary(shooter, zone, type, outcome) {
+  function commentary(shooter, zone, type, outcome, keeperCol, rooted) {
     const who = shooter === 'you' ? 'You' : game.rivalName;
     const where = ZONE_NAMES[zone];
     const how = SHOTS[type].desc[shooter === 'you' ? 0 : 1];
+    if (shooter === 'rival') {
+      if (outcome === 'save') return `You dive ${DIVES[keeperCol].name} and keep it out!`;
+      if (outcome === 'goal') {
+        if (rooted) return `You're rooted to the spot. ${who} ${how} ${where}.`;
+        return `You go ${DIVES[keeperCol].name}, but ${who} ${how} ${where}.`;
+      }
+      if (outcome === 'wide') return `${who} drags it wide. Phew!`;
+      if (outcome === 'over') return `${who} blazes it over the bar. Phew!`;
+      return `${who} hits the woodwork. Phew!`;
+    }
     if (outcome === 'goal') {
       if (type === 'chip') return `${who} ${how} ${where} as the keeper dives. Cheeky!`;
       return `${who} ${how} ${where}. The keeper goes the wrong way.`;
     }
-    if (outcome === 'save') return shooter === 'you' ? `Their keeper reads it and saves ${where}.` : `Your keeper guesses right and saves ${where}!`;
-    if (outcome === 'wide') return `${who} drag${shooter === 'you' ? '' : 's'} it wide.`;
-    if (outcome === 'over') return `${who} blaze${shooter === 'you' ? '' : 's'} it over the bar.`;
-    return `${who} hit${shooter === 'you' ? '' : 's'} the woodwork!`;
+    if (outcome === 'save') return `Their keeper reads it and saves ${where}.`;
+    if (outcome === 'wide') return 'You drag it wide.';
+    if (outcome === 'over') return 'You blaze it over the bar.';
+    return 'You hit the woodwork!';
   }
 
   // ---------- Flow ----------
   async function submitAnswer(text) {
     if (busy || phase() !== 'question') return;
     const k = game.you.length;
-    const id = game.ids[k];
+    const id = shootQ(k);
     const q = BANK[id];
-    const correct = isCorrect(text, q);
-    if (correct) {
+    if (isCorrect(text, q)) {
       game.you.push({ id, given: text, correct: true, done: false });
       aim = { zone: null, type: aim.type || 'placed' };
-      save();
-      setComment('');
-      render();
+      save(); setComment(''); render();
       return;
     }
     const plan = missPlan(k);
     game.you.push({ id, given: text, correct: false, done: true, ...plan });
     save();
     busy = true;
+    $('#stage').classList.remove('aiming');
     $('#panel').innerHTML = `<div class="feedback bad">✕ ${text.trim() ? 'Not quite.' : 'Skipped.'}<small>The answer was <b>${esc(q[2])}</b>.</small></div>`;
     renderBoard();
     await animateKick({ ...plan, shooter: 'you' });
     busy = false;
-    await afterYourKick();
+    afterKick();
   }
 
   async function shoot() {
@@ -1021,24 +1112,51 @@ window.SPOTKICK_QUESTIONS = [
     await animateKick({ zone: aim.zone, type: aim.type, outcome: 'goal', shooter: 'you' });
     busy = false;
     aim.zone = null;
-    await afterYourKick();
+    afterKick();
   }
 
-  async function afterYourKick() {
-    const s = status();
-    if (s !== 'ongoing') return finish(s);
-    await rivalKick();
-  }
-
-  async function rivalKick() {
-    busy = true;
-    render();
-    const plan = rivalPlan(game.rival.length);
-    game.rival.push(plan);
+  async function submitSaveAnswer(text) {
+    if (busy || phase() !== 'save') return;
+    const k = game.rival.length;
+    const id = saveQ(k);
+    const q = BANK[id];
+    const plan = rivalPlan(k);
+    if (isCorrect(text, q)) {
+      game.rival.push({ id, given: text, correct: true, done: false, zone: plan.zone, type: plan.type });
+      dive = null;
+      save(); setComment(''); render();
+      return;
+    }
+    const outcome = resolveRival(plan, null);
+    game.rival.push({ id, given: text, correct: false, done: true, zone: plan.zone, type: plan.type, outcome });
     save();
-    await delay(500);
-    await animateKick({ ...plan, shooter: 'rival' });
+    busy = true;
+    $('#panel').innerHTML = `<div class="feedback bad">✕ ${text.trim() ? 'Not quite.' : 'Skipped.'}<small>The answer was <b>${esc(q[2])}</b>. You're rooted to your line…</small></div>`;
+    renderBoard();
+    await animateKick({ zone: plan.zone, type: plan.type, outcome, shooter: 'rival', rooted: true });
     busy = false;
+    afterKick();
+  }
+
+  async function doDive() {
+    if (busy || phase() !== 'dive' || dive == null) return;
+    const k = game.rival[game.rival.length - 1];
+    const plan = rivalPlan(game.rival.length - 1);
+    const outcome = resolveRival(plan, dive);
+    Object.assign(k, { dive, outcome, done: true });
+    save();
+    busy = true;
+    $('#stage').classList.remove('aiming');
+    renderZones();
+    $('#panel').innerHTML = `<div class="feedback">🧤 You're going ${DIVES[dive].name}…</div>`;
+    renderBoard();
+    await animateKick({ zone: plan.zone, type: plan.type, outcome, shooter: 'rival', keeperCol: dive });
+    busy = false;
+    dive = null;
+    afterKick();
+  }
+
+  function afterKick() {
     const s = status();
     if (s !== 'ongoing') return finish(s);
     resetScene();
@@ -1061,9 +1179,13 @@ window.SPOTKICK_QUESTIONS = [
   }
   function recordStats() {
     const s = getStats();
+    const answers = game.you.concat(game.rival).filter((k) => k.id != null);
     s.played++;
     s.goals += goals(game.you);
     s.kicks += game.you.length;
+    s.answered = (s.answered || 0) + answers.length;
+    s.correct = (s.correct || 0) + answers.filter((k) => k.correct).length;
+    s.saves = (s.saves || 0) + game.rival.filter((k) => k.outcome === 'save').length;
     if (game.result === 'won') {
       s.wins++;
       s.streak = s.lastWinDay === game.dayNo - 1 ? s.streak + 1 : 1;
@@ -1085,13 +1207,13 @@ window.SPOTKICK_QUESTIONS = [
   function statsHTML() {
     const s = getStats();
     const pct = s.played ? Math.round((s.wins / s.played) * 100) : 0;
-    const acc = s.kicks ? Math.round((s.goals / s.kicks) * 100) : 0;
+    const acc = s.answered ? Math.round((s.correct / s.answered) * 100) : (s.kicks ? Math.round((s.goals / s.kicks) * 100) : 0);
     return `<div class="stats">
       <div><b>${s.played}</b><span>Played</span></div>
       <div><b>${pct}</b><span>Win %</span></div>
       <div><b>${liveStreak(s)}</b><span>Streak</span></div>
       <div><b>${s.best}</b><span>Best</span></div>
-      <div><b>${acc}</b><span>Score %</span></div>
+      <div><b>${acc}</b><span>Right %</span></div>
     </div>`;
   }
 
@@ -1103,11 +1225,12 @@ window.SPOTKICK_QUESTIONS = [
     return `🤝 Honours even at ${y}–${r}.`;
   }
   function shareText() {
-    const row = (arr) => arr.map((k) => (k.outcome === 'goal' ? '⚽' : '❌')).join('');
+    const you = game.you.map((k) => (k.outcome === 'goal' ? '⚽' : '❌')).join('');
+    const them = game.rival.map((k) => (k.outcome === 'goal' ? '⚽' : k.outcome === 'save' && k.id != null ? '🧤' : '❌')).join('');
     const y = goals(game.you), r = goals(game.rival);
     const res = game.result === 'won' ? 'W' : game.result === 'lost' ? 'L' : 'D';
     const sd = Math.max(game.you.length, game.rival.length) > REG ? ' (sudden death)' : '';
-    return `Spot Kick #${game.dayNo} 🥅 ${res} ${y}–${r}${sd}\nMe  ${row(game.you)}\nThem ${row(game.rival)}`;
+    return `Spot Kick #${game.dayNo} 🥅 ${res} ${y}–${r}${sd}\nMe   ${you}\nThem ${them}`;
   }
   let countdownTimer = null;
   function untilMidnight() {
@@ -1115,14 +1238,22 @@ window.SPOTKICK_QUESTIONS = [
     const s = Math.max(0, Math.floor((next - now) / 1000));
     return [Math.floor(s / 3600), Math.floor((s % 3600) / 60), s % 60].map((n) => String(n).padStart(2, '0')).join(':');
   }
+  function recapItem(k, kind, n) {
+    const q = BANK[k.id];
+    const given = k.given && k.given.trim() ? esc(k.given.trim()) : '<i>skipped</i>';
+    let result;
+    if (kind === 'shot') result = k.outcome === 'goal' ? 'Scored' : 'Missed';
+    else result = k.outcome === 'save' ? 'You saved it' : k.outcome === 'goal' ? 'They scored' : 'They missed';
+    return `<li><span class="mk ${k.correct ? 'g' : 'm'}">${k.correct ? '✓' : '✕'}</span><div><div class="a">${kind === 'shot' ? '⚽ Your kick' : '🧤 Save chance'} ${n} · ${result}</div>${esc(q[1])}<div class="a">${k.correct ? 'Answer: ' + esc(q[2]) : 'You said ' + given + '. Answer: <b>' + esc(q[2]) + '</b>'}</div></div></li>`;
+  }
   function showEnd() {
     const y = goals(game.you), r = goals(game.rival);
     const sd = Math.max(game.you.length, game.rival.length) > REG;
-    const recap = game.you.map((k) => {
-      const q = BANK[k.id];
-      const given = k.given && k.given.trim() ? esc(k.given.trim()) : '<i>skipped</i>';
-      return `<li><span class="mk ${k.correct ? 'g' : 'm'}">${k.correct ? '✓' : '✕'}</span><div>${esc(q[1])}<div class="a">${k.correct ? 'Answer: ' + esc(q[2]) : 'You said ' + given + '. Answer: <b>' + esc(q[2]) + '</b>'}</div></div></li>`;
-    }).join('');
+    let recap = '';
+    for (let i = 0; i < Math.max(game.you.length, game.rival.length); i++) {
+      if (game.you[i] && game.you[i].id != null) recap += recapItem(game.you[i], 'shot', i + 1);
+      if (game.rival[i] && game.rival[i].id != null) recap += recapItem(game.rival[i], 'save', i + 1);
+    }
     $('#endBody').innerHTML = `
       <button class="x" data-close aria-label="Close">×</button>
       <h2>${game.result === 'won' ? 'Full time: you win!' : game.result === 'lost' ? 'Full time: unlucky.' : 'Full time: a draw.'}</h2>
@@ -1163,13 +1294,12 @@ window.SPOTKICK_QUESTIONS = [
   // ---------- Modes ----------
   function startDaily() {
     game = loadDaily();
-    aim = { zone: null, type: 'placed' };
+    aim = { zone: null, type: 'placed' }; dive = null;
     resetScene(); setComment(''); render();
-    if (phase() === 'rival') rivalKick();
   }
   function startPractice() {
     game = newGame('practice');
-    aim = { zone: null, type: 'placed' };
+    aim = { zone: null, type: 'placed' }; dive = null;
     resetScene(); setComment('Practice shootout: random questions, no effect on your stats.'); render();
   }
 
@@ -1189,7 +1319,7 @@ window.SPOTKICK_QUESTIONS = [
   });
 
   // Expose internals for tests
-  window.__spotkick = { isCorrect, norm, dailyIds, BANK, get game() { return game; } };
+  window.__spotkick = { isCorrect, norm, dailyIds, rivalPlan: (i) => rivalPlan(i), BANK, get game() { return game; } };
 
   if (!BANK.length) { $('#panel').textContent = 'Something went wrong loading the questions. Try refreshing.'; return; }
   startDaily();
